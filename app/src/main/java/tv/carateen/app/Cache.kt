@@ -41,7 +41,7 @@ object Cache {
 
     /** Une synchronisation nettement plus courte que le catalogue connu est partielle : on garde les anciennes fiches. */
     fun reconcile(old: List<Card>, new: List<Card>): List<Card> {
-        if (old.isEmpty() || new.size >= old.size * 0.9) return new
+        if (old.size < 60 || new.size >= old.size * 0.9) return new
         val hrefs = new.map { it.href }.toSet()
         return new + old.filter { it.href !in hrefs && !it.href.contains("franime.fr") }
     }

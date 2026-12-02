@@ -73,7 +73,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             rebuild()
             loaded = true
             // Au lancement : sources vides ou anciennes (> 12 h) rechargées l'une après l'autre
-            syncList(syncOrder.filter { raw[it].isNullOrEmpty() || Cache.isStale(it) })
+            syncList(syncOrder.filter { (raw[it]?.size ?: 0) < 60 || Cache.isStale(it) })
         }
     }
 
