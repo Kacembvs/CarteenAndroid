@@ -33,6 +33,7 @@ fun PlayerScreen(vm: AppViewModel, s: Screen.Play) {
             Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(s.episode.title, color = Color.White, fontSize = 18.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
+                if (vm.playState is Loading.Busy) ElapsedLoading("Recherche du flux vidéo", if (s.episode.href.contains("franime")) 55 else 30)
                 Status(vm.playState) { vm.play(s.card, s.episode, s.list) }
                 Spacer(Modifier.height(8.dp))
                 SecondaryButton("‹ Retour") { vm.back() }

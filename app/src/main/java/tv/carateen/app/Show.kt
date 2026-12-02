@@ -89,6 +89,7 @@ fun ShowScreen(vm: AppViewModel, card: Card) {
                                 .putExtra(Intent.EXTRA_TEXT, "${card.title} — ${card.href}"), null))
                         }
                     }
+                    WorkBanner(Work.eps, Modifier.padding(top = 8.dp).offset(x = (-16).dp))
                     Status(vm.showState) { vm.loadEpisodes(card, force = true) }
                 }
             }

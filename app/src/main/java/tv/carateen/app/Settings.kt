@@ -107,6 +107,9 @@ fun SettingsScreen(vm: AppViewModel) {
         }
         item {
             Group("Diagnostic") {
+                Source.values().forEach { src ->
+                    Text("${src.label} : ${vm.report[src] ?: "pas encore synchronisée"} · ${vm.cachedCount(src)} en cache", color = Color.White, fontSize = 12.sp)
+                }
                 Text("Genres : ${GenreStore.scanned}/${GenreStore.toScan} analysés", color = Color.White, fontSize = 13.sp)
                 GenreStore.lastError?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 12.sp) }
                 if (Nakanime.lastEpisodesLog.isNotEmpty()) Text(Nakanime.lastEpisodesLog.joinToString("\n"), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)

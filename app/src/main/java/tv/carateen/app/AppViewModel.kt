@@ -45,6 +45,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var syncing by mutableStateOf<Set<Source>>(emptySet()); private set
     var status by mutableStateOf(""); private set
     var error by mutableStateOf<String?>(null); private set
+    var report by mutableStateOf<Map<Source, String>>(emptyMap()); private set
 
     // ---- filtres de l'accueil
     var query by mutableStateOf("")
@@ -72,9 +73,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             rebuild()
             loaded = true
             // Au lancement : sources vides ou anciennes (> 12 h) rechargées l'une après l'autre
-            for (s in Source.values()) {
-                if (raw[s].isNullOrEmpty() || Cache.isStale(s)) sync(s)
-            }
+            syncList(Source.values().filter { raw[it].isNullOrEmpty() || Cache.isStale(it) })
         }
     }
 
@@ -84,14 +83,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         catalog = all.uniqued()
     }
 
+    private suspend fun syncList(list: List<Source>) {
+        if (list.isEmpty() || Work.sync.active) return
+        Work.sync.begin("Synchronisation des catalogues", list.size)
+        try {
+            list.forEachIndexed { i, s ->
+                Work.sync.startStep(i, "${s.label} (${i + 1}/${list.size})…")
+                sync(s)
+                Work.sync.sub(1f, "${s.label} : ${(raw[s] ?: emptyList()).size} programmes")
+            }
+        } finally { Work.sync.end() }
+    }
+
     suspend fun sync(s: Source) {
         if (s in syncing) return
         syncing = syncing + s
         error = null
         status = "${s.label} · chargement…"
+        val solo = !Work.sync.active
+        if (solo) Work.sync.begin("Synchronisation · ${s.label}", 1)
+        val t0 = System.currentTimeMillis()
         try {
             val old = raw[s] ?: emptyList()
-            val found = Scraper.catalog(ctx, s, { status = it }) { part ->
+            val found = Scraper.catalog(ctx, s, { msg ->
+                status = msg
+                val m = Regex("(\\d+)/(\\d+)").find(msg)
+                if (m != null) Work.sync.sub(m.groupValues[1].toFloat() / m.groupValues[2].toFloat().coerceAtLeast(1f), msg) else Work.sync.sub(0f, msg)
+            }) { part ->
+                Work.sync.sub(part.size.toFloat() / maxOf(old.size, part.size + 200).toFloat(), "${s.label} · ${part.size} programmes")
                 if (old.isEmpty()) {
                     raw = raw + (s to part.distinctBy { it.href })
                     rebuild()
@@ -104,18 +123,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 raw = raw + (s to merged)
                 rebuild()
                 GenreStore.start(catalog)
-            } else if (old.isEmpty()) {
-                error = "${s.label} : catalogue introuvable. Vérifie la connexion puis réessaie."
+                report = report + (s to "${merged.size} programmes (${(System.currentTimeMillis() - t0) / 1000} s)")
+            } else {
+                report = report + (s to "0 programme trouvé (${(System.currentTimeMillis() - t0) / 1000} s)" + if (old.isNotEmpty()) " · ${old.size} gardés en cache" else "")
+                if (old.isEmpty()) error = "${s.label} : catalogue introuvable. Vérifie la connexion puis réessaie."
             }
         } catch (e: Exception) {
+            report = report + (s to "Erreur : ${e.javaClass.simpleName} ${e.message ?: ""}")
             if (raw[s].isNullOrEmpty()) error = "${s.label} : ${e.message ?: "erreur"}"
         } finally {
             syncing = syncing - s
             if (syncing.isEmpty()) status = ""
+            if (solo) Work.sync.end()
         }
     }
 
-    fun syncAll() { viewModelScope.launch { for (s in Source.values()) sync(s) } }
+    fun cachedCount(s: Source) = raw[s]?.size ?: 0
+
+    fun syncAll() { viewModelScope.launch { syncList(Source.values().toList()) } }
     fun reload(s: Source) { viewModelScope.launch { sync(s) } }
 
     fun clearCaches() {
@@ -138,7 +163,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!force && cached.isNotEmpty() && age != null && age < 6) { showState = Loading.Idle; return }
         showState = Loading.Busy(if (cached.isEmpty()) "Chargement des épisodes…" else "Mise à jour…")
         job = viewModelScope.launch {
-            val list = try { Scraper.episodes(ctx, card) } catch (e: Exception) { emptyList() }
+            Work.eps.begin("Lecture des épisodes", 1)
+            Work.eps.sub(0.1f, "Ouverture de la page ${card.source.label}…")
+            val list = try { Scraper.episodes(ctx, card) } catch (e: Exception) { emptyList() } finally { Work.eps.end() }
             if (list.isNotEmpty()) {
                 episodes = list
                 withContext(Dispatchers.IO) { Cache.saveEpisodes(list, card.href) }

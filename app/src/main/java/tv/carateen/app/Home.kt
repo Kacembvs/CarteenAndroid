@@ -113,7 +113,8 @@ fun HomeScreen(vm: AppViewModel) {
                 }
             }
         }
-        if (vm.status.isNotEmpty()) full("status") {
+        full("work") { WorkBanner(Work.sync) }
+        if (vm.status.isNotEmpty() && !Work.sync.active) full("status") {
             Text(vm.status, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
         }
         vm.error?.let { e -> full("error") { Text(e, color = Color(0xFFFF8A80), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp)) } }
