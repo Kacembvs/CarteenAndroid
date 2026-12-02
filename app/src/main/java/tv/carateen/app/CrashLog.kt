@@ -34,7 +34,7 @@ object CrashLog {
         if (android.os.Build.VERSION.SDK_INT < 30) return
         runCatching {
             val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-            val info = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull() ?: return
+            val info = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 15).firstOrNull { it.processName == ctx.packageName } ?: return
             if (info.timestamp <= Prefs.long("exit.seen", 0L)) return
             Prefs.put("exit.seen", info.timestamp)
             val name = when (info.reason) {
