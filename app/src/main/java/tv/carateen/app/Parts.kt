@@ -63,15 +63,22 @@ object PartGroups {
         val newParts = mutableMapOf<String, List<Part>>()
         for ((k, list0) in members) {
             val pos = slot[k] ?: continue
-            val list = list0.sortedBy { it.number }
-            val numbers = list.map { it.number }.toSet()
-            if (list.size <= 1 || list.none { it.marked } || numbers.size != list.size) {
+            val list = list0.sortedWith(compareBy({ it.number }, { if (it.marked) 1 else 0 }))
+            // Pas de regroupement sans mention de saison/partie, ni quand plusieurs fiches SANS mention portent le même titre
+            // (doublon du catalogue). Des numéros en double (« الموسم 1 » + fiche sans mention…) ne bloquent plus le regroupement.
+            if (list.size <= 1 || list.none { it.marked } || list.count { !it.marked } > 1) {
                 out[pos] = list.map { it.card }.toMutableList()
                 continue
             }
             val head = list[0].card.let { it.copy(title = split(it.title)?.first ?: it.title) }
             out[pos] = mutableListOf(head)
-            newParts[head.href] = list.map { Part("Saison ${it.number}", it.card.href) }
+            val used = mutableMapOf<String, Int>()
+            newParts[head.href] = list.map { m ->
+                val base = "Saison ${m.number}"
+                val n = (used[base] ?: 0) + 1
+                used[base] = n
+                Part(if (n == 1) base else "$base ($n)", m.card.href)
+            }
         }
         parts = newParts
         memoKey = key
