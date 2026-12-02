@@ -78,9 +78,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Catalogue affiché : toutes sources, parties regroupées, doublons retirés, langue Anisama appliquée. */
+    private var rebuildJob: Job? = null
+
+    /** Calculé hors du thread principal (regroupement des parties, doublons) : avec des milliers de fiches, ça gelait l'écran. */
     fun rebuild() {
-        val all = Source.values().flatMap { s -> AnisamaPosters.visible(raw[s] ?: emptyList()) }
-        catalog = all.uniqued()
+        val snapshot = raw
+        rebuildJob?.cancel()
+        rebuildJob = viewModelScope.launch(Dispatchers.Default) {
+            val all = Source.values().flatMap { s -> AnisamaPosters.visible(snapshot[s] ?: emptyList()) }
+            val u = all.uniqued()
+            withContext(Dispatchers.Main) { catalog = u }
+        }
     }
 
     private suspend fun syncList(list: List<Source>) {
@@ -103,6 +111,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val solo = !Work.sync.active
         if (solo) Work.sync.begin("Synchronisation · ${s.label}", 1)
         val t0 = System.currentTimeMillis()
+        var lastPartial = 0L
         try {
             val old = raw[s] ?: emptyList()
             val found = Scraper.catalog(ctx, s, { msg ->
@@ -111,7 +120,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (m != null) Work.sync.sub(m.groupValues[1].toFloat() / m.groupValues[2].toFloat().coerceAtLeast(1f), msg) else Work.sync.sub(0f, msg)
             }) { part ->
                 Work.sync.sub(part.size.toFloat() / maxOf(old.size, part.size + 200).toFloat(), "${s.label} · ${part.size} programmes")
-                if (old.isEmpty()) {
+                val now = System.currentTimeMillis()
+                if (old.isEmpty() && now - lastPartial > 2500) {
+                    lastPartial = now
                     raw = raw + (s to part.distinctBy { it.href })
                     rebuild()
                     status = "${s.label} · ${part.size} programmes"

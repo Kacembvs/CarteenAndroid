@@ -91,7 +91,7 @@ object Nakanime {
 
     /** Parcourt une page de catalogue, puis les suivantes tant qu'elles apportent de nouvelles fiches. */
     private suspend fun crawl(ctx: Context, start: String, maxPages: Int = 150, onStatus: (String) -> Unit): List<Card> {
-        val b = HiddenBrowser(ctx)
+        val b = HiddenBrowser.open(ctx)
         try {
             var url: String? = start
             val visited = mutableSetOf<String>()
@@ -117,7 +117,7 @@ object Nakanime {
     }
 
     private suspend fun sitemapCards(ctx: Context, base: String, onStatus: (String) -> Unit): List<Card> {
-        val b = HiddenBrowser(ctx)
+        val b = HiddenBrowser.open(ctx)
         try {
             val queue = ArrayDeque<String>()
             fun add(s: String) { resolve(base, s)?.let { if (it !in queue) queue.add(it) } }
@@ -207,7 +207,7 @@ object Anisama {
 
     suspend fun cards(ctx: Context, base: String, onStatus: (String) -> Unit): List<Card> {
         val root = resolve(base, "/") ?: return emptyList()
-        val b = HiddenBrowser(ctx)
+        val b = HiddenBrowser.open(ctx)
         val out = mutableListOf<Card>()
         val seen = mutableSetOf<String>()
         try {

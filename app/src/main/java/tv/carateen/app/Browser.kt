@@ -11,7 +11,11 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -24,16 +28,21 @@ data class Sniffed(val url: String, val referer: String)
 
 /**
  * Navigateur invisible (WebView hors écran) qui charge les pages des sites.
- * À créer et utiliser sur le thread principal.
+ * Créé par [open] ; ses méthodes peuvent être appelées depuis n'importe quel thread (elles passent par le thread principal),
+ * ce qui laisse l'analyse lourde des catalogues hors du thread de l'interface.
  */
 @SuppressLint("SetJavaScriptEnabled")
 class HiddenBrowser(ctx: Context) {
     val web = WebView(ctx.applicationContext)
+    companion object {
+        suspend fun open(ctx: Context): HiddenBrowser = withContext(Dispatchers.Main) { HiddenBrowser(ctx) }
+    }
+
     val sniffed = CopyOnWriteArrayList<Sniffed>()
     val frames = CopyOnWriteArrayList<String>()
 
-    private var loaded: CompletableDeferred<Unit>? = null
-    private var currentPage = ""
+    @Volatile private var loaded: CompletableDeferred<Unit>? = null
+    @Volatile private var currentPage = ""
     private val mediaRx = Regex("""\.(m3u8|mp4|webm|mkv|mov)(\?|#|$)|videoplayback""", RegexOption.IGNORE_CASE)
 
     private inner class Bridge {
@@ -93,17 +102,17 @@ class HiddenBrowser(ctx: Context) {
         val d = CompletableDeferred<Unit>()
         loaded = d
         currentPage = url
-        web.loadUrl(url)
+        withContext(Dispatchers.Main) { web.loadUrl(url) }
         withTimeoutOrNull(timeoutMs) { d.await() }
     }
 
     /** Lance le script « sniffer » (clics de lecture, détection des flux) sur la page de l'épisode. */
     fun startSniffer() {
-        web.evaluateJavascript(Scripts.SNIFFER, null)
+        web.post { web.evaluateJavascript(Scripts.SNIFFER, null) }
     }
 
-    suspend fun eval(script: String): String? = suspendCancellableCoroutine { c ->
-        web.evaluateJavascript(script) { c.resume(it) }
+    suspend fun eval(script: String): String? = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine<String?> { c -> web.evaluateJavascript(script) { c.resume(it) } }
     }
 
     /** Le résultat d'evaluateJavascript est du JSON : une chaîne JS arrive entre guillemets et échappée. */
@@ -171,11 +180,13 @@ class HiddenBrowser(ctx: Context) {
     fun cookieFor(url: String): String? = CookieManager.getInstance().getCookie(url)
 
     fun close() {
-        try {
-            web.stopLoading()
-            web.loadUrl("about:blank")
-            web.destroy()
-        } catch (e: Exception) {
+        Handler(Looper.getMainLooper()).post {
+            try {
+                web.stopLoading()
+                web.loadUrl("about:blank")
+                web.destroy()
+            } catch (e: Exception) {
+            }
         }
     }
 }

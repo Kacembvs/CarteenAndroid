@@ -11,9 +11,9 @@ object Scraper {
     private fun looksLikeAd(u: String) = u.lowercase().let { l -> adWords.any { l.contains(it) } }
 
     suspend fun cardsFromPage(ctx: Context, url: String, source: Source = Source.of(url), onProgress: (List<Card>) -> Unit = {}): List<Card> =
-        withContext(Dispatchers.Main) {
+        withContext(Dispatchers.Default) {
             if (source == Source.ARABIC_TOONS) return@withContext ArabicToons.cards(url) {}
-            val b = HiddenBrowser(ctx)
+            val b = HiddenBrowser.open(ctx)
             try {
                 b.load(url)
                 Json.cards(b.collectCards(source, onProgress = onProgress)).distinctBy { it.href }
@@ -24,7 +24,7 @@ object Scraper {
 
     /** Catalogue complet d'une source : une ou plusieurs pages (réglage), sans doublons. */
     suspend fun catalog(ctx: Context, s: Source, onStatus: (String) -> Unit = {}, onProgress: (List<Card>) -> Unit = {}): List<Card> =
-        withContext(Dispatchers.Main) {
+        withContext(Dispatchers.Default) {
             val urls = s.catalogUrls
             when (s) {
                 Source.NAKANIME -> Nakanime.fullCatalog(ctx, urls, onStatus)
@@ -51,12 +51,12 @@ object Scraper {
         return out
     }
 
-    suspend fun episodesFrom(ctx: Context, url: String): List<Episode> = withContext(Dispatchers.Main) {
+    suspend fun episodesFrom(ctx: Context, url: String): List<Episode> = withContext(Dispatchers.Default) {
         val source = Source.of(url)
         if (source == Source.ARABIC_TOONS) return@withContext ArabicToons.episodes(url)
         if (source == Source.FRANIME) return@withContext Franime.episodes(url)
         if (source == Source.NAKANIME) return@withContext nakanimeEpisodes(ctx, url)
-        val b = HiddenBrowser(ctx)
+        val b = HiddenBrowser.open(ctx)
         try {
             b.load(url)
             val s = b.poll(source.episodesScript, if (source == Source.NAKANIME) 25_000 else 12_000) { Json.episodes(it).isNotEmpty() }
@@ -76,7 +76,7 @@ object Scraper {
         val routes = listOfNotNull(Nakanime.overlayUrl(url), url)
         val log = mutableListOf<String>()
         for (r in routes) {
-            val b = HiddenBrowser(ctx)
+            val b = HiddenBrowser.open(ctx)
             try {
                 b.load(r)
                 val s = b.poll(Source.NAKANIME.episodesScript, 25_000) { Json.episodes(it).isNotEmpty() }
@@ -98,8 +98,8 @@ object Scraper {
     }
 
     /** Ouvre la page de l'épisode et attend que le lecteur du site demande le flux vidéo. */
-    suspend fun stream(ctx: Context, href: String): Stream? = withContext(Dispatchers.Main) {
-        val b = HiddenBrowser(ctx)
+    suspend fun stream(ctx: Context, href: String): Stream? = withContext(Dispatchers.Default) {
+        val b = HiddenBrowser.open(ctx)
         try {
             val source = Source.of(href)
             b.load(href)
