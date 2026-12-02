@@ -19,5 +19,11 @@ class MainActivity : ComponentActivity() {
                 SplashHost { AppRoot(vm) }
             }
         }
+        BrowserHost.container = findViewById(android.R.id.content)
+    }
+
+    override fun onDestroy() {
+        BrowserHost.container = null
+        super.onDestroy()
     }
 }

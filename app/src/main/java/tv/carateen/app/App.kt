@@ -7,6 +7,7 @@ class CarateenApp : Application() {
         super.onCreate()
         Prefs.init(this)
         CrashLog.install()
+        CrashLog.checkExit(this)
         Themes.current = AppTheme.of(Prefs.str("theme", "netflix"))
         Library.load()
         GenreStore.load()

@@ -3,6 +3,9 @@ package tv.carateen.app
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -22,6 +25,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONTokener
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.resume
+
+/**
+ * Conteneur où les navigateurs invisibles sont accrochés (derrière l'interface, entièrement recouverts) :
+ * une WebView détachée de la fenêtre ne dessine rien, et les sites qui chargent leurs cartes au défilement n'en rendent que 20.
+ */
+object BrowserHost {
+    @Volatile var container: ViewGroup? = null
+}
 
 /** Flux vidéo vu passer dans le trafic de la page. */
 data class Sniffed(val url: String, val referer: String)
@@ -43,6 +54,8 @@ class HiddenBrowser(ctx: Context) {
 
     @Volatile private var loaded: CompletableDeferred<Unit>? = null
     @Volatile private var currentPage = ""
+    @Volatile var dead = false
+    private var attached = false
     private val mediaRx = Regex("""\.(m3u8|mp4|webm|mkv|mov)(\?|#|$)|videoplayback""", RegexOption.IGNORE_CASE)
 
     private inner class Bridge {
@@ -65,13 +78,19 @@ class HiddenBrowser(ctx: Context) {
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             loadsImagesAutomatically = true
         }
-        // Le site ne rend ses cartes que si la page a une taille : on lui en donne une, sans l'afficher
-        web.visibility = View.INVISIBLE
-        web.measure(
-            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
-        )
-        web.layout(0, 0, 1080, 1920)
+        val host = BrowserHost.container
+        if (host != null) {
+            // Accrochée derrière l'interface (index 0) : la page est dessinée et défile pour de vrai, mais on ne la voit pas
+            host.addView(web, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            attached = true
+        } else {
+            web.visibility = View.INVISIBLE
+            web.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            )
+            web.layout(0, 0, 1080, 1920)
+        }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.addJavascriptInterface(Bridge(), "CSNative")
@@ -85,6 +104,14 @@ class HiddenBrowser(ctx: Context) {
                     sniffed.add(Sniffed(u, ref))
                 }
                 return null
+            }
+
+            /** Le processus de rendu a été tué (mémoire) : sans cette réponse, Android ferme toute l'appli. */
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                dead = true
+                CrashLog.write("Rendu WebView arrêté (${if (detail.didCrash()) "plantage" else "mémoire insuffisante"})", RuntimeException("onRenderProcessGone"))
+                loaded?.complete(Unit)
+                return true
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
@@ -111,7 +138,7 @@ class HiddenBrowser(ctx: Context) {
         web.post { web.evaluateJavascript(Scripts.SNIFFER, null) }
     }
 
-    suspend fun eval(script: String): String? = withContext(Dispatchers.Main) {
+    suspend fun eval(script: String): String? = if (dead) null else withContext(Dispatchers.Main) {
         suspendCancellableCoroutine<String?> { c ->
             try { web.evaluateJavascript(script) { if (c.isActive) c.resume(it) } } catch (e: Exception) { if (c.isActive) c.resume(null) }
         }
@@ -135,7 +162,7 @@ class HiddenBrowser(ctx: Context) {
         var last = "[]"
         var stable = 0
         var waited = 0L
-        while (waited < maxMs) {
+        while (waited < maxMs && !dead) {
             eval("window.scrollTo(0, document.body.scrollHeight)")
             val s = evalString(script)
             if (s != null) {
@@ -163,7 +190,7 @@ class HiddenBrowser(ctx: Context) {
         var lastCount = -1
         var idle = 0
         var waited = 0L
-        while (waited < maxMs) {
+        while (waited < maxMs && !dead) {
             eval(source.loadAllScript)
             eval("window.scrollBy(0, Math.max(300, window.innerHeight * 0.7))")
             delay(350)
@@ -185,6 +212,7 @@ class HiddenBrowser(ctx: Context) {
         Handler(Looper.getMainLooper()).post {
             try {
                 web.stopLoading()
+                if (attached) (web.parent as? ViewGroup)?.removeView(web)
                 web.loadUrl("about:blank")
                 web.destroy()
             } catch (e: Exception) {

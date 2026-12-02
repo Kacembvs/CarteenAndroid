@@ -29,6 +29,31 @@ object CrashLog {
         }
     }
 
+    /** Android garde la raison de la dernière fermeture du processus : mémoire, plantage natif, blocage… même sans exception Java. */
+    fun checkExit(ctx: android.content.Context) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        runCatching {
+            val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val info = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull() ?: return
+            if (info.timestamp <= Prefs.long("exit.seen", 0L)) return
+            Prefs.put("exit.seen", info.timestamp)
+            val name = when (info.reason) {
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "mémoire insuffisante (tué par Android)"
+                android.app.ApplicationExitInfo.REASON_CRASH -> "plantage Java"
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "plantage natif (WebView ?)"
+                android.app.ApplicationExitInfo.REASON_ANR -> "application ne répond pas"
+                android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources excessives"
+                android.app.ApplicationExitInfo.REASON_SIGNALED -> "signal système"
+                android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "échec d'initialisation"
+                android.app.ApplicationExitInfo.REASON_USER_REQUESTED, android.app.ApplicationExitInfo.REASON_EXIT_SELF -> return
+                else -> "raison ${info.reason}"
+            }
+            val d = SimpleDateFormat("dd/MM HH:mm:ss", Locale.FRANCE).format(Date(info.timestamp))
+            val prev = last()
+            file.writeText("$d · Fermeture précédente : $name\n${info.description ?: ""}\nmémoire : ${info.rss / 1024 / 1024} Mo" + (prev?.let { "\n\n$it" } ?: ""))
+        }
+    }
+
     fun last(): String? = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
     fun clear() { runCatching { file.delete() } }
 }
