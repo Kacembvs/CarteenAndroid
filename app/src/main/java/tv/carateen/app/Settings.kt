@@ -77,7 +77,7 @@ fun SettingsScreen(vm: AppViewModel) {
         item {
             Group("Lecture") {
                 Toggle("Épisode suivant automatique", "autonext", true, "Passe à l'épisode suivant à la fin")
-                Toggle("Carte « Épisode suivant »", "nextcard", true, "Propose l'épisode suivant avant la fin")
+                Choice("Carte « Épisode suivant » avant la fin", "nextLead", "20", listOf("0" to "Désactivée", "10" to "10 s", "20" to "20 s", "30" to "30 s", "45" to "45 s"))
                 Choice("Passer l'intro", "skipintro", "0", listOf("0" to "Désactivé", "60" to "60 s", "85" to "85 s", "90" to "90 s"))
                 Choice("Anisama : langue", "anisama.lang", "vf", listOf("vf" to "VF d'abord", "vostfr" to "VOSTFR d'abord", "all" to "Tout"), onChange = { vm.rebuild() })
             }
