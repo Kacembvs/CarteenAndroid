@@ -15,8 +15,8 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             CarateenTheme {
-                BackHandler(enabled = vm.screen !is Screen.Home) { vm.back() }
-                AppRoot(vm)
+                BackHandler(enabled = vm.stack.isNotEmpty()) { vm.back() }
+                SplashHost { AppRoot(vm) }
             }
         }
     }

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -18,24 +19,33 @@ import org.json.JSONTokener
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.resume
 
-const val USER_AGENT =
-    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-
 /** Flux vidéo vu passer dans le trafic de la page. */
 data class Sniffed(val url: String, val referer: String)
 
 /**
- * Navigateur invisible (WebView hors écran) qui charge les pages de Carateen.tv.
+ * Navigateur invisible (WebView hors écran) qui charge les pages des sites.
  * À créer et utiliser sur le thread principal.
  */
 @SuppressLint("SetJavaScriptEnabled")
 class HiddenBrowser(ctx: Context) {
     val web = WebView(ctx.applicationContext)
     val sniffed = CopyOnWriteArrayList<Sniffed>()
+    val frames = CopyOnWriteArrayList<String>()
 
     private var loaded: CompletableDeferred<Unit>? = null
     private var currentPage = ""
     private val mediaRx = Regex("""\.(m3u8|mp4|webm|mkv|mov)(\?|#|$)|videoplayback""", RegexOption.IGNORE_CASE)
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun sniff(url: String, page: String, kind: String) {
+            if (kind == "frame") {
+                if (!frames.contains(url)) frames.add(url)
+                return
+            }
+            if (sniffed.none { it.url == url }) sniffed.add(Sniffed(url, page))
+        }
+    }
 
     init {
         with(web.settings) {
@@ -55,6 +65,7 @@ class HiddenBrowser(ctx: Context) {
         web.layout(0, 0, 1080, 1920)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        web.addJavascriptInterface(Bridge(), "CSNative")
 
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
@@ -67,9 +78,12 @@ class HiddenBrowser(ctx: Context) {
                 return null
             }
 
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                view.evaluateJavascript(Scripts.MUTE_MEDIA, null)
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
                 url?.let { currentPage = it }
-                view.evaluateJavascript(Scripts.AUTOPLAY, null)
                 loaded?.complete(Unit)
             }
         }
@@ -81,6 +95,11 @@ class HiddenBrowser(ctx: Context) {
         currentPage = url
         web.loadUrl(url)
         withTimeoutOrNull(timeoutMs) { d.await() }
+    }
+
+    /** Lance le script « sniffer » (clics de lecture, détection des flux) sur la page de l'épisode. */
+    fun startSniffer() {
+        web.evaluateJavascript(Scripts.SNIFFER, null)
     }
 
     suspend fun eval(script: String): String? = suspendCancellableCoroutine { c ->
@@ -123,10 +142,10 @@ class HiddenBrowser(ctx: Context) {
         return last
     }
 
-    /** Clique « tout afficher », puis défile par petits pas pour déclencher le rendu paresseux, en cumulant les cartes. */
-    suspend fun collectCards(maxMs: Long = 180_000, onCount: (Int) -> Unit): String {
+    /** Attend la grille, clique « tout afficher », puis défile par petits pas (rendu paresseux) en cumulant les cartes. */
+    suspend fun collectCards(source: Source, maxMs: Long = 300_000, onProgress: (List<Card>) -> Unit = {}): String {
         for (i in 0 until 20) {
-            if (evalBool(Scripts.READY)) break
+            if (evalBool(source.readyScript)) break
             delay(500)
         }
         var last = "[]"
@@ -134,17 +153,17 @@ class HiddenBrowser(ctx: Context) {
         var idle = 0
         var waited = 0L
         while (waited < maxMs) {
-            eval(Scripts.LOAD_ALL)
+            eval(source.loadAllScript)
             eval("window.scrollBy(0, Math.max(300, window.innerHeight * 0.7))")
-            delay(450)
-            waited += 450
-            evalString(Scripts.CARDS)?.let { last = it }
-            val count = Json.cards(last).size
-            onCount(count)
+            delay(350)
+            waited += 350
+            evalString(source.cardsScript)?.let { last = it }
+            val found = Json.cards(last)
+            onProgress(found)
             val atBottom = evalBool("window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 8")
-            idle = if (atBottom && count == lastCount) idle + 1 else 0
-            lastCount = count
-            if (idle >= 4) break
+            idle = if (atBottom && found.size == lastCount) idle + 1 else 0
+            lastCount = found.size
+            if (idle >= source.idleLimit) break
         }
         return last
     }

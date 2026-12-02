@@ -1,20 +1,30 @@
 package tv.carateen.app
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
+
+enum class Tab(val label: String, val glyph: String) {
+    HOME("Accueil", "⌂"), LIST("Ma liste", "★"), DOWNLOADS("Hors-ligne", "⇩"), SETTINGS("Réglages", "⚙")
+}
+
+enum class TypeFilter(val label: String) { ALL("Tout"), SERIES("Séries"), FILMS("Films") }
+enum class ShowFilter(val label: String) { ALL("Tout"), STARTED("Déjà commencés"), NOT_STARTED("Pas commencés"), IN_LIST("Dans ma liste") }
+enum class SortMode(val label: String) { SITE("Ordre du site"), AZ("A → Z") }
 
 sealed interface Screen {
-    data object Home : Screen
     data class Show(val card: Card) : Screen
-    data class Play(val card: Card, val episode: Episode) : Screen
+    data class Play(val card: Card, val episode: Episode, val list: List<Episode>) : Screen
 }
 
 sealed interface Loading {
@@ -24,70 +34,114 @@ sealed interface Loading {
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
-    private val store = Store(app)
+    var tab by mutableStateOf(Tab.HOME)
+    val stack = mutableStateListOf<Screen>()
+    val screen: Screen? get() = stack.lastOrNull()
 
-    var screen by mutableStateOf<Screen>(Screen.Home)
-        private set
+    // ---- catalogue
+    private var raw by mutableStateOf<Map<Source, List<Card>>>(emptyMap())
+    var catalog by mutableStateOf<List<Card>>(emptyList()); private set
+    var loaded by mutableStateOf(false); private set
+    var syncing by mutableStateOf<Set<Source>>(emptySet()); private set
+    var status by mutableStateOf(""); private set
+    var error by mutableStateOf<String?>(null); private set
 
-    var cards by mutableStateOf<List<Card>>(emptyList())
-        private set
-    var homeState by mutableStateOf<Loading>(Loading.Idle)
-        private set
+    // ---- filtres de l'accueil
+    var query by mutableStateOf("")
+    var source by mutableStateOf<Source?>(null)
+    var type by mutableStateOf(TypeFilter.ALL)
+    var genre by mutableStateOf<String?>(null)
+    var showFilter by mutableStateOf(ShowFilter.ALL)
+    var sort by mutableStateOf(SortMode.SITE)
 
-    var episodes by mutableStateOf<List<Episode>>(emptyList())
-        private set
-    var showState by mutableStateOf<Loading>(Loading.Idle)
-        private set
+    // ---- fiche
+    var episodes by mutableStateOf<List<Episode>>(emptyList()); private set
+    var showState by mutableStateOf<Loading>(Loading.Idle); private set
 
-    var stream by mutableStateOf<Stream?>(null)
-        private set
-    var playState by mutableStateOf<Loading>(Loading.Idle)
-        private set
+    // ---- lecture
+    var stream by mutableStateOf<Stream?>(null); private set
+    var playState by mutableStateOf<Loading>(Loading.Idle); private set
 
     private var job: Job? = null
+    private val ctx get() = getApplication<Application>()
 
     init {
         viewModelScope.launch {
-            cards = withContext(Dispatchers.IO) { store.readCards() }
-            if (cards.isEmpty()) refreshCards()
-        }
-    }
-
-    fun refreshCards() {
-        if (homeState is Loading.Busy) return
-        homeState = Loading.Busy("Chargement du catalogue…")
-        viewModelScope.launch {
-            val list = try {
-                Scraper.cards(getApplication()) { n -> homeState = Loading.Busy("Chargement du catalogue… $n programmes") }
-            } catch (e: Exception) {
-                emptyList()
-            }
-            if (list.isNotEmpty()) {
-                cards = list
-                withContext(Dispatchers.IO) { store.writeCards(list) }
-                homeState = Loading.Idle
-            } else {
-                homeState = if (cards.isEmpty()) Loading.Failed("Catalogue introuvable. Vérifie la connexion puis réessaie.") else Loading.Idle
+            val m = withContext(Dispatchers.IO) { Source.values().associateWith { Cache.cards(it) } }
+            raw = m
+            rebuild()
+            loaded = true
+            // Au lancement : sources vides ou anciennes (> 12 h) rechargées l'une après l'autre
+            for (s in Source.values()) {
+                if (raw[s].isNullOrEmpty() || Cache.isStale(s)) sync(s)
             }
         }
     }
 
+    /** Catalogue affiché : toutes sources, parties regroupées, doublons retirés, langue Anisama appliquée. */
+    fun rebuild() {
+        val all = Source.values().flatMap { s -> AnisamaPosters.visible(raw[s] ?: emptyList()) }
+        catalog = all.uniqued()
+    }
+
+    suspend fun sync(s: Source) {
+        if (s in syncing) return
+        syncing = syncing + s
+        error = null
+        status = "${s.label} · chargement…"
+        try {
+            val old = raw[s] ?: emptyList()
+            val found = Scraper.catalog(ctx, s, { status = it }) { part ->
+                if (old.isEmpty()) {
+                    raw = raw + (s to part.distinctBy { it.href })
+                    rebuild()
+                    status = "${s.label} · ${part.size} programmes"
+                }
+            }
+            if (found.isNotEmpty()) {
+                val merged = Cache.reconcile(old, found)
+                withContext(Dispatchers.IO) { Cache.save(merged, s) }
+                raw = raw + (s to merged)
+                rebuild()
+                GenreStore.start(catalog)
+            } else if (old.isEmpty()) {
+                error = "${s.label} : catalogue introuvable. Vérifie la connexion puis réessaie."
+            }
+        } catch (e: Exception) {
+            if (raw[s].isNullOrEmpty()) error = "${s.label} : ${e.message ?: "erreur"}"
+        } finally {
+            syncing = syncing - s
+            if (syncing.isEmpty()) status = ""
+        }
+    }
+
+    fun syncAll() { viewModelScope.launch { for (s in Source.values()) sync(s) } }
+    fun reload(s: Source) { viewModelScope.launch { sync(s) } }
+
+    fun clearCaches() {
+        viewModelScope.launch(Dispatchers.IO) {
+            java.io.File(Prefs.app.filesDir, "Episodes2").deleteRecursively()
+        }
+    }
+
+    // ---- navigation
     fun openShow(card: Card) {
-        screen = Screen.Show(card)
-        episodes = emptyList()
+        stack.add(Screen.Show(card))
+        loadEpisodes(card, force = false)
+    }
+
+    fun loadEpisodes(card: Card, force: Boolean) {
         job?.cancel()
+        val cached = Cache.episodes(card.href)
+        episodes = cached
+        val age = Cache.episodesAge(card.href)
+        if (!force && cached.isNotEmpty() && age != null && age < 6) { showState = Loading.Idle; return }
+        showState = Loading.Busy(if (cached.isEmpty()) "Chargement des épisodes…" else "Mise à jour…")
         job = viewModelScope.launch {
-            val cached = withContext(Dispatchers.IO) { store.readEpisodes(card.href) }
-            episodes = cached
-            showState = Loading.Busy(if (cached.isEmpty()) "Chargement des épisodes…" else "Mise à jour…")
-            val list = try {
-                Scraper.episodes(getApplication(), card.href)
-            } catch (e: Exception) {
-                emptyList()
-            }
+            val list = try { Scraper.episodes(ctx, card) } catch (e: Exception) { emptyList() }
             if (list.isNotEmpty()) {
                 episodes = list
-                withContext(Dispatchers.IO) { store.writeEpisodes(card.href, list) }
+                withContext(Dispatchers.IO) { Cache.saveEpisodes(list, card.href) }
                 showState = Loading.Idle
             } else {
                 showState = if (episodes.isEmpty()) Loading.Failed("Aucun épisode trouvé.") else Loading.Idle
@@ -95,39 +149,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun play(card: Card, episode: Episode) {
-        screen = Screen.Play(card, episode)
+    fun play(card: Card, episode: Episode, list: List<Episode> = episodes) {
+        if (episode.href.let { Source.of(it).playsInBrowser }) {
+            // Nakanime : lecteur externe, la page s'ouvre dans le navigateur
+            Library.noteWebEpisode(episode.href, episode.title, card.title, card.href, card.poster)
+            runCatching {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(episode.href)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            return
+        }
+        if (screen is Screen.Play) stack.removeAt(stack.lastIndex)
+        stack.add(Screen.Play(card, episode, list))
         stream = null
         playState = Loading.Busy("Recherche du flux vidéo…")
         job?.cancel()
         job = viewModelScope.launch {
-            val s = try {
-                Scraper.stream(getApplication(), episode.href)
-            } catch (e: Exception) {
-                null
-            }
-            if (s != null) {
-                stream = s
-                playState = Loading.Idle
-            } else {
-                playState = Loading.Failed("Aucun flux vidéo trouvé pour cet épisode.")
-            }
+            val s = try { Scraper.stream(ctx, episode.href) } catch (e: Exception) { null }
+            if (s != null) { stream = s; playState = Loading.Idle }
+            else playState = Loading.Failed("Aucun flux vidéo trouvé pour cet épisode.")
         }
     }
 
+    fun nextAfter(p: Screen.Play): Episode? {
+        val i = p.list.indexOfFirst { it.href == p.episode.href }
+        return if (i >= 0) p.list.getOrNull(i + 1) else null
+    }
+
     fun back(): Boolean {
-        when (val s = screen) {
-            is Screen.Play -> {
-                job?.cancel()
-                stream = null
-                screen = Screen.Show(s.card)
-            }
-            is Screen.Show -> {
-                job?.cancel()
-                screen = Screen.Home
-            }
-            Screen.Home -> return false
-        }
+        if (stack.isEmpty()) return false
+        val top = stack.removeAt(stack.lastIndex)
+        if (top is Screen.Play) { job?.cancel(); stream = null }
+        if (top is Screen.Show) job?.cancel()
         return true
+    }
+
+    // ---- accueil : filtrage
+    private fun started(c: Card) = Library.history.any { it.showHref == c.href }
+
+    fun filtered(): List<Card> {
+        var l = catalog
+        source?.let { s -> l = l.filter { it.source == s } }
+        when (type) {
+            TypeFilter.SERIES -> l = l.filter { !it.isMovie }
+            TypeFilter.FILMS -> l = l.filter { it.isMovie }
+            TypeFilter.ALL -> {}
+        }
+        genre?.let { g -> l = l.filter { GenreStore.has(it, g) } }
+        when (showFilter) {
+            ShowFilter.STARTED -> l = l.filter { started(it) }
+            ShowFilter.NOT_STARTED -> l = l.filter { !started(it) }
+            ShowFilter.IN_LIST -> l = l.filter { Library.inMyList(it) }
+            ShowFilter.ALL -> {}
+        }
+        if (query.isNotBlank()) l = l.filter { Fuzzy.matches(query, it.title) }
+        if (sort == SortMode.AZ) l = l.sortedBy { it.title.foldAccents().lowercase() }
+        return l
+    }
+
+    val hasActiveFilter: Boolean
+        get() = query.isNotBlank() || source != null || type != TypeFilter.ALL || genre != null || showFilter != ShowFilter.ALL || sort != SortMode.SITE
+
+    fun resetFilters() { query = ""; source = null; type = TypeFilter.ALL; genre = null; showFilter = ShowFilter.ALL; sort = SortMode.SITE }
+
+    fun openByHref(href: String) {
+        catalog.firstOrNull { it.href == href }?.let { openShow(it) }
     }
 }
