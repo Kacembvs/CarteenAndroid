@@ -28,7 +28,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Lock as LockOutline
+import androidx.compose.material.icons.outlined.Bedtime as BedtimeOutline
+import androidx.compose.material.icons.outlined.Speed as SpeedOutline
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -128,7 +137,7 @@ fun VideoPlayer(vm: AppViewModel, s: Screen.Play, stream: Stream) {
     var rate by remember { mutableStateOf(Prefs.float(rateKey, 1f).takeIf { it > 0 } ?: 1f) }
     val autoNext = Prefs.bool("autonext", true)
     val nextLead = Prefs.str("nextLead", "20").toIntOrNull() ?: 20
-    val introLen = Prefs.str("skipintro", "0").toIntOrNull() ?: 0
+    val introLen = Prefs.str("skipintro", "85").toIntOrNull() ?: 85
 
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVol = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
@@ -311,7 +320,7 @@ fun VideoPlayer(vm: AppViewModel, s: Screen.Play, stream: Stream) {
                     .clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(if (k == "b") "☀" else "🔊", fontSize = 18.sp, color = Color.White)
+                Icon(if (k == "b") Icons.Filled.LightMode else Icons.Filled.VolumeUp, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 Box(Modifier.padding(vertical = 8.dp).width(6.dp).height(140.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.25f))) {
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(v).background(Color.White))
                 }
@@ -334,81 +343,110 @@ fun VideoPlayer(vm: AppViewModel, s: Screen.Play, stream: Stream) {
 
         // verrouillage : seul le cadenas reste
         if (locked && showUI) {
-            RoundBtn("🔒", Modifier.align(Alignment.TopEnd).padding(16.dp)) { locked = false; wake() }
+            IconBtn(Icons.Filled.Lock, Modifier.align(Alignment.TopEnd).padding(16.dp)) { locked = false; wake() }
         }
 
         AnimatedVisibility(showUI && !locked, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
-                // ---- haut
-                Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RoundBtn("✕") { vm.back() }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(card.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(ep.plainTitle, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (queue.size > 1) RoundBtn("☰") { showList = !showList; wake() }
-                    RoundBtn(if (fill) "⤡" else "⤢") { fill = !fill; wake() }
-                    RoundBtn("🔓") { locked = true; wake() }
-                    RoundBtn("⟳") {
-                        val land = activity?.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        activity?.requestedOrientation = if (land) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        wake()
-                    }
-                }
-                // ---- centre
-                Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RoundBtn("⏮", enabled = prev != null) { prev?.let { jump(it) } }
-                    RoundBtn("↺10", big = true) { skip(-10.0) }
-                    RoundBtn(if (playing) "❚❚" else "▶", big = true, huge = true) { toggle() }
-                    RoundBtn("10↻", big = true) { skip(10.0) }
-                    RoundBtn("⏭", enabled = next != null) { next?.let { jump(it) } }
-                }
-                // ---- bas
-                Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${clock(scrub?.toDouble() ?: pos)} / ${clock(dur)}", color = Color.White, fontSize = 13.sp)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.8f))))) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    // ---- haut : fermer à gauche ; liste, remplir, verrouiller, rotation à droite
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconBtn(Icons.Filled.Close) { vm.back() }
                         Spacer(Modifier.weight(1f))
-                        if (canSkipIntro) TextBtn("⏩ Passer le générique") { introSkipped = true; seekTo(maxOf(pos, introLen.toDouble())) }
+                        if (queue.size > 1) IconBtn(if (showList) Icons.Filled.ListAlt else Icons.Filled.Subject) { showList = !showList; wake() }
+                        IconBtn(if (fill) Icons.Filled.CloseFullscreen else Icons.Filled.OpenInFull) { fill = !fill; wake() }
+                        IconBtn(Icons.Outlined.LockOutline) { locked = true; wake() }
+                        IconBtn(Icons.Filled.ScreenRotation) {
+                            val land = activity?.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            activity?.requestedOrientation = if (land) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            wake()
+                        }
+                    }
+                    // ---- bandeau des épisodes, comme la liste de chaînes d'une app TV
+                    if (queue.size > 1) {
+                        val strip = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, index - 3))
+                        LazyRow(state = strip, modifier = Modifier.fillMaxWidth().height(46.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(queue, key = { _, e -> e.href }) { i, e ->
+                                val cur = i == index
+                                Box(
+                                    Modifier.widthIn(min = 52.dp).fillMaxHeight().clip(RoundedCornerShape(8.dp)).tvFocus(8)
+                                        .background(if (cur) t.accentC else Color.White.copy(alpha = 0.14f))
+                                        .clickable { if (!cur) jump(e) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("${e.number ?: i + 1}", color = if (cur) t.onAccentC else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp))
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    // ---- centre
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(36.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                        IconBtn(Icons.Filled.SkipPrevious, size = 34.dp, enabled = prev != null) { prev?.let { jump(it) } }
+                        IconBtn(Icons.Filled.Replay10, size = 38.dp) { skip(-10.0) }
+                        Box(
+                            Modifier.size(76.dp).clip(CircleShape).tvFocus(40).background(Color.White).clickable { toggle() },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(44.dp)) }
+                        IconBtn(Icons.Filled.Forward10, size = 38.dp) { skip(10.0) }
+                        IconBtn(Icons.Filled.SkipNext, size = 34.dp, enabled = next != null) { next?.let { jump(it) } }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    // ---- bas : titre et temps, barre, options
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Column(Modifier.weight(1f)) {
+                            Text(card.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(ep.plainTitle, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text("${clock(scrub?.toDouble() ?: pos)} / ${clock(dur)}", color = Color.White, fontSize = 14.sp)
                     }
                     Slider(
                         value = (scrub ?: pos.toFloat()).coerceIn(0f, maxOf(dur.toFloat(), 1f)),
                         valueRange = 0f..maxOf(dur.toFloat(), 1f),
                         onValueChange = { scrub = it; wake() },
                         onValueChangeFinished = { scrub?.let { seekTo(it.toDouble()) }; scrub = null },
-                        colors = SliderDefaults.colors(thumbColor = t.accentC, activeTrackColor = t.accentC, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = if (t == AppTheme.CANAL) Color.White else t.accentC, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        MenuBtn(if (rate == 1f) "Vitesse" else "×$rate", listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { r ->
-                            (if (r == 1f) "Normale" else "×$r") + (if (r == rate) " ✓" else "") to {
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MenuBtn(Icons.Outlined.SpeedOutline, if (rate == 1f) "Vitesse" else "×$rate", listOf(0.75f, 1f, 1.25f, 1.5f, 2f).map { r ->
+                            (if (r == 1f) "Normale" else "×$r") + (if (r == rate) "  ✓" else "") to {
                                 rate = r; player.setPlaybackSpeed(r); Prefs.put(rateKey, r) // mémorisée pour cette série
                             }
                         }, ::wake)
-                        val sleepLabel = when {
-                            sleepAtEnd -> "Fin d'épisode"
-                            sleepLeft != null -> "Veille ${clock(sleepLeft!!.toDouble())}"
-                            else -> "Minuterie"
-                        }
-                        MenuBtn("☾ $sleepLabel", listOf<Pair<String, () -> Unit>>("Désactivée" to { sleepLeft = null; sleepAtEnd = false }) +
+                        val sleepLabel = sleepLeft?.let { "${it / 60}:" + "%02d".format(it % 60) } ?: if (sleepAtEnd) "Fin d'épisode" else "Sommeil"
+                        MenuBtn(Icons.Outlined.BedtimeOutline, sleepLabel, listOf<Pair<String, () -> Unit>>("Désactivée" to { sleepLeft = null; sleepAtEnd = false }) +
                             listOf(15, 30, 45, 60).map { n -> "$n min" to { sleepAtEnd = false; sleepLeft = n * 60 } } +
                             listOf("À la fin de l'épisode" to { sleepLeft = null; sleepAtEnd = true }), ::wake)
-                        if (audioOpts.size > 1) MenuBtn("Audio", audioOpts.map { o ->
-                            o.label + (if (o.selected) " ✓" else "") to {
+                        if (audioOpts.size > 1) MenuBtn(Icons.Filled.GraphicEq, "Audio", audioOpts.map { o ->
+                            o.label + (if (o.selected) "  ✓" else "") to {
                                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                                     .setOverrideForType(TrackSelectionOverride(o.group.mediaTrackGroup, o.index)).build()
                             }
                         }, ::wake)
-                        if (textOpts.isNotEmpty()) MenuBtn("Sous-titres", listOf<Pair<String, () -> Unit>>(("Désactivés" + if (subsOff) " ✓" else "") to {
+                        if (textOpts.isNotEmpty()) MenuBtn(Icons.Filled.ClosedCaption, "Sous-titres", listOf<Pair<String, () -> Unit>>(("Désactivés" + if (subsOff) "  ✓" else "") to {
                             subsOff = true
                             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
                         }) + textOpts.map { o ->
-                            o.label + (if (o.selected && !subsOff) " ✓" else "") to {
+                            o.label + (if (o.selected && !subsOff) "  ✓" else "") to {
                                 subsOff = false
                                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                                     .setOverrideForType(TrackSelectionOverride(o.group.mediaTrackGroup, o.index)).build()
                             }
                         }, ::wake)
-                        if (introLen > 0) TextBtn("+$introLen s") { seekTo(pos + introLen) }
+                        Spacer(Modifier.weight(1f))
+                        if (!canSkipIntro && dur > 0 && introLen > 0) LabelBtn(Icons.Filled.FastForward, "+$introLen s") { introSkipped = true; seekTo(maxOf(pos, introLen.toDouble())) }
+                    }
+                }
+                // ---- « Passer le générique » (pastille de couleur), pendant le générique
+                if (canSkipIntro) {
+                    Row(
+                        Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 150.dp).clip(RoundedCornerShape(50)).tvFocus(30)
+                            .background(t.accentC).clickable { introSkipped = true; seekTo(maxOf(pos, introLen.toDouble())) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.SkipNext, null, tint = t.onAccentC, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Passer le générique", color = t.onAccentC, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -416,49 +454,64 @@ fun VideoPlayer(vm: AppViewModel, s: Screen.Play, stream: Stream) {
 
         // ---- carte « Épisode suivant »
         if (nextCountdown != null && next != null && !locked) {
-            Row(
-                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = if (showUI) 140.dp else 24.dp)
-                    .widthIn(max = 340.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.8f)).padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = if (showUI) 110.dp else 24.dp)
+                    .widthIn(max = 340.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.78f)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(t.accentC), contentAlignment = Alignment.Center) {
-                    Text("$nextCountdown", color = t.onAccentC, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Épisode suivant", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
-                    Text(next.plainTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextBtn("▶ Lire maintenant") { jump(next) }
-                        TextBtn("Annuler") { nextCancelled = true }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(progress = { nextCountdown.toFloat() / maxOf(nextLead, 1) }, modifier = Modifier.fillMaxSize(),
+                            color = t.accentC, trackColor = Color.White.copy(alpha = 0.25f), strokeWidth = 4.dp)
+                        Text("$nextCountdown", color = Color.White, fontWeight = FontWeight.Bold)
                     }
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text("Épisode suivant", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                        Text(next.plainTitle, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.clip(RoundedCornerShape(50)).tvFocus(30).background(t.accentC).clickable { jump(next) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.PlayArrow, null, tint = t.onAccentC, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Lire maintenant", color = t.onAccentC, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("Annuler", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).tvFocus(30).background(Color.White.copy(alpha = 0.18f)).clickable { nextCancelled = true }.padding(horizontal = 12.dp, vertical = 8.dp))
                 }
             }
         }
 
-        // ---- liste des épisodes
-        AnimatedVisibility(showList, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.CenterEnd)) {
-            val st = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, index - 2))
-            Column(Modifier.fillMaxHeight().widthIn(max = 360.dp).fillMaxWidth(0.85f).background(Color(0xF0101010)).padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Épisodes", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(card.title, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
-                    }
-                    RoundBtn("✕") { showList = false }
-                }
-                LazyColumn(state = st, modifier = Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    itemsIndexed(queue, key = { _, e -> e.href }) { i, e ->
-                        val cur = i == index
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).tvFocus()
-                                .background(if (cur) t.accentC.copy(alpha = 0.3f) else Color.White.copy(alpha = 0.06f))
-                                .clickable { showList = false; if (!cur) jump(e) }.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(if (cur) "▶" else if (Library.isWatched(e.href)) "✓" else "${e.number ?: i + 1}", color = Color.White, fontSize = 13.sp, modifier = Modifier.width(32.dp))
-                            Text(e.plainTitle, color = Color.White, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            if (Downloads.localFile(e.href) != null) Text("⇩", color = t.tintC, fontSize = 12.sp)
+        // ---- liste des épisodes (panneau latéral, avec recherche)
+        if (showList) {
+            var q by remember { mutableStateOf("") }
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxHeight().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { showList = false })
+                val st = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, index - 2))
+                Column(Modifier.fillMaxHeight().width(340.dp).background(Color(0xF2141414)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Épisodes", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(card.title, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
+                    OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("Rechercher") },
+                        leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
+                    LazyColumn(state = st, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        itemsIndexed(queue.filter { q.isBlank() || it.title.contains(q, ignoreCase = true) }, key = { _, e -> e.href }) { _, e ->
+                            val cur = e.href == ep.href
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).tvFocus()
+                                    .background(if (cur) t.accentC.copy(alpha = 0.25f) else Color.Transparent)
+                                    .clickable { showList = false; if (!cur) jump(e) }.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    if (cur) Icons.Filled.PlayArrow else if (Library.isWatched(e.href)) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null,
+                                    tint = if (cur) t.accentC else Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(e.plainTitle, color = Color.White, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (Downloads.localFile(e.href) != null) Icon(Icons.Filled.DownloadDone, null, tint = t.tintC, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }
@@ -468,28 +521,27 @@ fun VideoPlayer(vm: AppViewModel, s: Screen.Play, stream: Stream) {
 }
 
 @Composable
-private fun RoundBtn(glyph: String, modifier: Modifier = Modifier, enabled: Boolean = true, big: Boolean = false, huge: Boolean = false, onClick: () -> Unit) {
-    val sz = if (huge) 72.dp else if (big) 56.dp else 44.dp
+private fun IconBtn(icon: ImageVector, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 26.dp, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        modifier.size(sz).clip(CircleShape).tvFocus(40).background(Color.Black.copy(alpha = if (huge) 0.5f else 0.35f))
-            .clickable(enabled = enabled, onClick = onClick),
+        modifier.clip(CircleShape).tvFocus(30).clickable(enabled = enabled, onClick = onClick).padding(10.dp),
         contentAlignment = Alignment.Center,
-    ) {
-        Text(glyph, color = Color.White.copy(alpha = if (enabled) 1f else 0.3f), fontSize = if (huge) 26.sp else if (big) 17.sp else 18.sp, fontWeight = FontWeight.Bold)
+    ) { Icon(icon, null, tint = Color.White.copy(alpha = if (enabled) 1f else 0.3f), modifier = Modifier.size(size)) }
+}
+
+@Composable
+private fun LabelBtn(icon: ImageVector, text: String, onClick: () -> Unit) {
+    Row(Modifier.clip(RoundedCornerShape(8.dp)).tvFocus().clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-private fun TextBtn(text: String, onClick: () -> Unit) {
-    Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).tvFocus().background(Color.White.copy(alpha = 0.15f)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp))
-}
-
-@Composable
-private fun MenuBtn(label: String, items: List<Pair<String, () -> Unit>>, wake: () -> Unit) {
+private fun MenuBtn(icon: ImageVector, label: String, items: List<Pair<String, () -> Unit>>, wake: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextBtn(label) { open = true; wake() }
+        LabelBtn(icon, label) { open = true; wake() }
         DropdownMenu(open, { open = false }) {
             items.forEach { (text, action) -> DropdownMenuItem(text = { Text(text) }, onClick = { open = false; action(); wake() }) }
         }
