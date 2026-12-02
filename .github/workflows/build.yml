@@ -1,7 +1,9 @@
 name: Build APK
 
-# Lancé à la main : onglet Actions > Build APK > Run workflow
+# Automatique à chaque push sur main (ou à la main : Actions > Build APK > Run workflow)
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
