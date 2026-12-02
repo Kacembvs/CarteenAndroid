@@ -56,6 +56,7 @@ class HiddenBrowser(ctx: Context) {
     @Volatile private var currentPage = ""
     @Volatile var dead = false
     private var attached = false
+    private val heavyRx = Regex("""\.(jpe?g|png|gif|webp|avif|svg|ico|woff2?|ttf|otf)(\?|#|$)""", RegexOption.IGNORE_CASE)
     private val mediaRx = Regex("""\.(m3u8|mp4|webm|mkv|mov)(\?|#|$)|videoplayback""", RegexOption.IGNORE_CASE)
 
     private inner class Bridge {
@@ -76,7 +77,10 @@ class HiddenBrowser(ctx: Context) {
             mediaPlaybackRequiresUserGesture = false
             userAgentString = USER_AGENT
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            loadsImagesAutomatically = true
+            // Les catalogues contiennent des milliers d'affiches : on ne les télécharge pas ici (les adresses restent lisibles dans la page).
+            // Charger toutes ces images faisait dépasser la mémoire du moteur web, qui était alors tué par Android.
+            loadsImagesAutomatically = false
+            blockNetworkImage = true
         }
         val host = BrowserHost.container
         if (host != null) {
@@ -99,6 +103,9 @@ class HiddenBrowser(ctx: Context) {
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val u = request.url.toString()
+                if (heavyRx.containsMatchIn(u) && !mediaRx.containsMatchIn(u)) {
+                    return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                }
                 if (mediaRx.containsMatchIn(u) && sniffed.none { it.url == u }) {
                     val ref = request.requestHeaders?.get("Referer") ?: currentPage
                     sniffed.add(Sniffed(u, ref))
