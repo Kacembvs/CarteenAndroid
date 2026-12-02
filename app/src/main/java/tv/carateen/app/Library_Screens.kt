@@ -79,10 +79,48 @@ fun MyListScreen(vm: AppViewModel) {
 }
 
 @Composable
-fun DownloadsScreen() {
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("⇩", color = T.accentC, fontSize = 48.sp)
-        Text("Hors-ligne", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text("Les téléchargements arrivent dans une prochaine version Android.", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+fun DownloadsScreen(vm: AppViewModel) {
+    val t = T
+    val recs = Downloads.records
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        item { Text("Hors-ligne", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, fontFamily = t.font, modifier = Modifier.padding(16.dp)) }
+        if (recs.isEmpty()) item {
+            Text("Aucun téléchargement. Sur la fiche d'une série, touche ⇩ à côté d'un épisode, ou « Tout télécharger ».",
+                color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(16.dp))
+        }
+        recs.groupBy { it.show }.forEach { (show, list) ->
+            item(key = "s$show") { SectionTitle(show, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            items(list, key = { "d" + it.id }) { r ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(t.shape).tvFocus(t.radius).background(t.panel)
+                        .clickable(enabled = r.state == DLState.DONE) { vm.playOffline(r) }.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Poster(Card(r.show, r.showHref, r.poster), Modifier.width(44.dp).height(66.dp).clip(RoundedCornerShape(6.dp)))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(r.title, color = Color.White, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val status = when (r.state) {
+                            DLState.DONE -> "✓ Téléchargé" + (r.message?.let { " · $it" } ?: "")
+                            DLState.FAILED -> r.message ?: "Échec"
+                            DLState.RESOLVING -> r.message ?: "Préparation…"
+                            DLState.DOWNLOADING -> "${(r.progress * 100).toInt()} %" + (r.message?.let { " · $it" } ?: "")
+                        }
+                        Text(status, color = if (r.state == DLState.FAILED) Color(0xFFFF8A80) else Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                        if (r.state == DLState.DOWNLOADING) {
+                            Spacer(Modifier.height(4.dp))
+                            LinearProgressIndicator(progress = { r.progress }, color = t.accentC, trackColor = Color.White.copy(alpha = 0.2f), modifier = Modifier.fillMaxWidth().height(3.dp))
+                        }
+                    }
+                    if (r.state == DLState.FAILED) Text("↻", color = Color.White, fontSize = 20.sp, modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                        Downloads.enqueue(Prefs.app, Episode(r.title, r.id), Card(r.show, r.showHref, r.poster))
+                    }.padding(10.dp))
+                    Text("✕", color = Color.White.copy(alpha = 0.6f), modifier = Modifier.clip(RoundedCornerShape(50)).clickable { Downloads.delete(r.id) }.padding(10.dp))
+                }
+            }
+        }
+        if (recs.isNotEmpty()) item {
+            Text("Fichiers enregistrés dans : ${Downloads.dir.absolutePath}", color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp, modifier = Modifier.padding(16.dp))
+        }
     }
 }

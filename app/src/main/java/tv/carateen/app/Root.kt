@@ -25,7 +25,7 @@ fun AppRoot(vm: AppViewModel) {
                     when (vm.tab) {
                         Tab.HOME -> HomeScreen(vm)
                         Tab.LIST -> MyListScreen(vm)
-                        Tab.DOWNLOADS -> DownloadsScreen()
+                        Tab.DOWNLOADS -> DownloadsScreen(vm)
                         Tab.SETTINGS -> SettingsScreen(vm)
                     }
                 }

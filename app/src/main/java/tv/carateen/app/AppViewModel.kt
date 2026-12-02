@@ -206,6 +206,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (screen is Screen.Play) stack.removeAt(stack.lastIndex)
         stack.add(Screen.Play(card, episode, list))
+        Downloads.localFile(episode.href)?.let { f ->
+            job?.cancel()
+            stream = Stream(android.net.Uri.fromFile(f).toString(), null, null)
+            playState = Loading.Idle
+            return
+        }
         stream = null
         playState = Loading.Busy("Recherche du flux vidéo…")
         job?.cancel()
@@ -214,6 +220,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (s != null) { stream = s; playState = Loading.Idle }
             else playState = Loading.Failed("Aucun flux vidéo trouvé pour cet épisode.")
         }
+    }
+
+    fun playOffline(r: DLRecord) {
+        val card = catalog.firstOrNull { it.href == r.showHref } ?: Card(r.show, r.showHref, r.poster)
+        val eps = Downloads.records.filter { it.showHref == r.showHref && it.state == DLState.DONE }.map { Episode(it.title, it.id) }.reversed()
+        play(card, Episode(r.title, r.id), eps)
     }
 
     fun nextAfter(p: Screen.Play): Episode? {

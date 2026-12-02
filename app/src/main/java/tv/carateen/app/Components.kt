@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.withContext
 
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
@@ -54,7 +55,11 @@ fun Badge(text: String, bg: Color = Color.Black.copy(alpha = 0.65f), fg: Color =
 
 @Composable
 fun Poster(card: Card, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop) {
-    val url = AnisamaPosters.posterFor(card)
+    var url by remember(card.href) { mutableStateOf(AnisamaPosters.posterFor(card)) }
+    if (card.source == Source.ANISAMA) LaunchedEffect(card.href) {
+        withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { AnisamaPosters.ensure(card) } }
+        url = AnisamaPosters.posterFor(card)
+    }
     Box(modifier.background(T.panel), contentAlignment = Alignment.Center) {
         if (url != null) AsyncImage(url, card.title, Modifier.fillMaxSize(), contentScale = scale)
         else Text(card.title, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 4, modifier = Modifier.padding(8.dp))

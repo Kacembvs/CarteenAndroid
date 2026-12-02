@@ -90,6 +90,17 @@ fun SettingsScreen(vm: AppViewModel) {
             }
         }
         item {
+            Group("Téléchargements") {
+                val done = Downloads.records.count { it.state == DLState.DONE }
+                val size = Downloads.records.mapNotNull { r -> r.path?.let { java.io.File(it).takeIf { f -> f.exists() }?.length() } }.sum()
+                Text("$done épisode(s) · ${size / 1_048_576} Mo", color = Color.White)
+                Text("Dossier : ${Downloads.dir.absolutePath}", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
+                SecondaryButton("Supprimer les téléchargements échoués", Modifier.fillMaxWidth()) {
+                    Downloads.records.filter { it.state == DLState.FAILED }.forEach { Downloads.delete(it.id) }
+                }
+            }
+        }
+        item {
             val hours = Library.watchSeconds / 3600.0
             Group("Statistiques") {
                 Text("Temps de visionnage : ${"%.1f".format(hours)} h", color = Color.White)

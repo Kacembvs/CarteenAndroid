@@ -62,7 +62,7 @@ fun VideoPlayer(vm: AppViewModel, s: Screen.Play, stream: Stream) {
         stream.cookie?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
         val factory = DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headers)
         val start = Library.progress(ep.href)?.takeIf { it.dur > 0 && it.pos > 5 }?.pos ?: 0.0
-        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(factory)).build().apply {
+        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(ctx, factory))).build().apply {
             setMediaItem(MediaItem.fromUri(stream.url))
             if (start > 0) seekTo((start * 1000).toLong())
             prepare()

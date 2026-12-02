@@ -110,6 +110,10 @@ fun ShowScreen(vm: AppViewModel, card: Card) {
                     Chip(if (newestFirst) "Récents d'abord" else "Anciens d'abord", false) { newestFirst = !newestFirst }
                     Spacer(Modifier.width(8.dp))
                     Chip("Tout vu", false) { Library.markAllWatched(shown.map { it.href }) }
+                    if (card.source.supportsDownload) {
+                        Spacer(Modifier.width(8.dp))
+                        Chip("Tout ⇩", false) { shown.forEach { Downloads.enqueue(Prefs.app, it, card) } }
+                    }
                 }
             }
 
@@ -156,6 +160,20 @@ private fun EpisodeRow(vm: AppViewModel, card: Card, ep: Episode, isNext: Boolea
             modifier = Modifier.clip(CircleShape).clickable { Library.toggleLater(entry) }.padding(8.dp))
         Text(if (watched) "◉" else "○", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp,
             modifier = Modifier.clip(CircleShape).clickable { Library.toggleWatched(ep.href) }.padding(8.dp))
+        if (card.source.supportsDownload) {
+            val dl = Downloads.record(ep.href)
+            val (glyph, color) = when (dl?.state) {
+                DLState.DONE -> "✓" to t.tintC
+                DLState.DOWNLOADING -> "${((dl?.progress ?: 0f) * 100).toInt()}%" to t.accentC
+                DLState.RESOLVING -> "…" to t.accentC
+                DLState.FAILED -> "!" to Color(0xFFFF8A80)
+                null -> "⇩" to Color.White.copy(alpha = 0.8f)
+            }
+            Text(glyph, color = color, fontSize = if (glyph.length > 2) 11.sp else 17.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(CircleShape).clickable {
+                    if (dl == null || dl.state == DLState.FAILED) Downloads.enqueue(Prefs.app, ep, card)
+                }.padding(8.dp))
+        }
     }
 }
 
