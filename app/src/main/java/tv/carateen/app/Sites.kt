@@ -24,6 +24,19 @@ fun rxAll(pattern: String, s: String, opts: Set<RegexOption> = setOf(RegexOption
 
 fun htmlDecode(s: String) = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#039;", "'").replace("&lt;", "<").replace("&gt;", ">")
 
+/**
+ * Lit un fichier sitemap : d'abord en HTTP simple (aucun moteur web), le navigateur invisible seulement si le site l'exige.
+ * Ouvrir ces gros fichiers XML dans la WebView faisait dépasser la mémoire du téléphone.
+ */
+private suspend fun sitemapText(u: String, browser: suspend () -> HiddenBrowser): String {
+    val direct = Net.text(u, timeoutMs = 20_000)
+    if (direct != null && direct.contains("<") && !Nakanime.isChallenge(direct.take(4000))) return direct
+    val b = browser()
+    if (b.dead) return ""
+    b.load(u, 25_000)
+    return b.evalString(XML_SCRIPT).orEmpty()
+}
+
 // ---------------------------------------------------------------- Nakanime
 
 object Nakanime {
@@ -91,7 +104,7 @@ object Nakanime {
 
     /** Parcourt une page de catalogue, puis les suivantes tant qu'elles apportent de nouvelles fiches. */
     private suspend fun crawl(ctx: Context, start: String, maxPages: Int = 150, onStatus: (String) -> Unit): List<Card> {
-        val b = HiddenBrowser.open(ctx)
+        var b = HiddenBrowser.open(ctx)
         try {
             var url: String? = start
             val visited = mutableSetOf<String>()
@@ -99,6 +112,12 @@ object Nakanime {
             val seen = mutableSetOf<String>()
             var emptyStreak = 0
             while (url != null && visited.size < maxPages && visited.add(url)) {
+                // Un navigateur neuf toutes les 8 pages : la mémoire du moteur web est rendue au système
+                if (visited.size % 8 == 0 || b.dead) {
+                    b.close()
+                    if (b.dead) kotlinx.coroutines.delay(3000)
+                    b = HiddenBrowser.open(ctx)
+                }
                 b.load(url)
                 val json = b.collectCards(Source.NAKANIME, maxMs = 40_000)
                 val before = all.size
@@ -117,13 +136,13 @@ object Nakanime {
     }
 
     private suspend fun sitemapCards(ctx: Context, base: String, onStatus: (String) -> Unit): List<Card> {
-        val b = HiddenBrowser.open(ctx)
+        var b: HiddenBrowser? = null
+        val browser: suspend () -> HiddenBrowser = { b ?: HiddenBrowser.open(ctx).also { b = it } }
         try {
             val queue = ArrayDeque<String>()
             fun add(s: String) { resolve(base, s)?.let { if (it !in queue) queue.add(it) } }
             resolve(base, "/robots.txt")?.let { r ->
-                b.load(r, 15_000)
-                val txt = b.evalString("document.body ? document.body.innerText : ''").orEmpty()
+                val txt = Net.text(r, timeoutMs = 15_000).orEmpty()
                 txt.lines().filter { it.lowercase().startsWith("sitemap:") }.forEach { add(it.drop(8).trim()) }
             }
             listOf("/sitemap.xml", "/sitemap_index.xml", "/sitemap-index.xml", "/sitemaps/sitemap.xml",
@@ -134,9 +153,8 @@ object Nakanime {
             while (queue.isNotEmpty() && files < 60) {
                 val u = queue.removeFirst()
                 if (!visited.add(u)) continue
-                b.load(u, 25_000)
                 files++
-                val xml = b.evalString(XML_SCRIPT).orEmpty()
+                val xml = sitemapText(u, browser)
                 if (xml.isEmpty()) continue
                 val parsed = parseSitemap(xml)
                 parsed.first.forEach { c -> seriesInfo(c.href)?.let { out[it.first] = c } }
@@ -146,7 +164,7 @@ object Nakanime {
             lastLog.add("Sitemap : $files fichier(s) lu(s), ${out.size} fiches")
             return out.values.toList()
         } finally {
-            b.close()
+            b?.close()
         }
     }
 
@@ -207,7 +225,8 @@ object Anisama {
 
     suspend fun cards(ctx: Context, base: String, onStatus: (String) -> Unit): List<Card> {
         val root = resolve(base, "/") ?: return emptyList()
-        val b = HiddenBrowser.open(ctx)
+        var b: HiddenBrowser? = null
+        val browser: suspend () -> HiddenBrowser = { b ?: HiddenBrowser.open(ctx).also { b = it } }
         val out = mutableListOf<Card>()
         val seen = mutableSetOf<String>()
         try {
@@ -217,16 +236,15 @@ object Anisama {
             while (queue.isNotEmpty() && files < 40) {
                 val u = queue.removeFirst()
                 if (!visited.add(u)) continue
-                b.load(u, 25_000)
                 files++
-                val xml = b.evalString(XML_SCRIPT).orEmpty()
+                val xml = sitemapText(u, browser)
                 val p = parseSitemap(xml)
                 p.first.forEach { if (seen.add(it.href)) out.add(it) }
                 p.second.forEach { if (it !in visited) queue.add(it) }
                 onStatus("Anisama · sitemap $files · ${out.size} séries")
             }
         } finally {
-            b.close()
+            b?.close()
         }
         if (out.isEmpty()) {
             val page = resolve(root, "/catalogue/")!!

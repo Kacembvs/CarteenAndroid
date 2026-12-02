@@ -100,7 +100,7 @@ fun SettingsScreen(vm: AppViewModel) {
         }
         item {
             Group("Données") {
-                SecondaryButton("Recharger tous les catalogues", Modifier.fillMaxWidth()) { vm.syncAll(); message = "Rechargement lancé" }
+                SecondaryButton("Recharger tous les catalogues", Modifier.fillMaxWidth()) { message = if (vm.syncAll()) "Rechargement lancé" else "Une synchronisation est déjà en cours (voir l'accueil)" }
                 SecondaryButton("Vider le cache des épisodes", Modifier.fillMaxWidth()) { vm.clearCaches(); message = "Cache des épisodes vidé" }
                 message?.let { Text(it, color = t.tintC, fontSize = 12.sp) }
             }

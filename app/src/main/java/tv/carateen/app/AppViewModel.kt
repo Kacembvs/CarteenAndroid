@@ -73,7 +73,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             rebuild()
             loaded = true
             // Au lancement : sources vides ou anciennes (> 12 h) rechargées l'une après l'autre
-            syncList(Source.values().filter { raw[it].isNullOrEmpty() || Cache.isStale(it) })
+            syncList(syncOrder.filter { raw[it].isNullOrEmpty() || Cache.isStale(it) })
         }
     }
 
@@ -91,6 +91,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Nakanime (le plus lourd : des dizaines de pages) en dernier, pour que les autres sources soient enregistrées avant. */
+    private val syncOrder = listOf(Source.CARATEEN, Source.CARTOONY, Source.ARABIC_TOONS, Source.FRANIME, Source.ANISAMA, Source.NAKANIME)
+
     private suspend fun syncList(list: List<Source>) {
         if (list.isEmpty() || Work.sync.active) return
         Work.sync.begin("Synchronisation des catalogues", list.size)
@@ -98,6 +101,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             list.forEachIndexed { i, s ->
                 Work.sync.startStep(i, "${s.label} (${i + 1}/${list.size})…")
                 sync(s)
+                System.gc()
                 Work.sync.sub(1f, "${s.label} : ${(raw[s] ?: emptyList()).size} programmes")
             }
         } finally { Work.sync.end() }
@@ -151,7 +155,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cachedCount(s: Source) = raw[s]?.size ?: 0
 
-    fun syncAll() { viewModelScope.launch(CrashLog.handler) { syncList(Source.values().toList()) } }
+    fun syncAll(): Boolean {
+        if (Work.sync.active) return false
+        viewModelScope.launch(CrashLog.handler) { syncList(syncOrder) }
+        return true
+    }
     fun reload(s: Source) { viewModelScope.launch(CrashLog.handler) { sync(s) } }
 
     fun clearCaches() {
