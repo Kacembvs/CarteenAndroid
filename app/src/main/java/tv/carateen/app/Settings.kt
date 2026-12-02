@@ -109,12 +109,14 @@ fun SettingsScreen(vm: AppViewModel) {
             Group("Diagnostic") {
                 Source.values().forEach { src ->
                     Text("${src.label} : ${vm.report[src] ?: "pas encore synchronisée"} · ${vm.cachedCount(src)} en cache", color = Color.White, fontSize = 12.sp)
+                    BrowserHost.collectLog[src.key]?.let { Text("   ↳ $it", color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp) }
                 }
                 CrashLog.last()?.let { c ->
                     Text("Dernier plantage :", color = Color(0xFFFF8A80), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text(c, color = Color(0xFFFF8A80), fontSize = 10.sp)
                     SecondaryButton("Effacer", Modifier.fillMaxWidth()) { CrashLog.clear(); message = "Journal effacé" }
                 }
+                if (Work.sync.active) Text("En cours : ${Work.sync.detail} (${((Work.sync.fraction ?: 0f) * 100).toInt()} %)", color = T.tintC, fontSize = 12.sp)
                 Text("Genres : ${GenreStore.scanned}/${GenreStore.toScan} analysés", color = Color.White, fontSize = 13.sp)
                 GenreStore.lastError?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 12.sp) }
                 if (Nakanime.lastEpisodesLog.isNotEmpty()) Text(Nakanime.lastEpisodesLog.joinToString("\n"), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)

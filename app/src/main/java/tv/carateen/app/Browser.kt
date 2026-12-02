@@ -32,6 +32,8 @@ import kotlin.coroutines.resume
  */
 object BrowserHost {
     @Volatile var container: ViewGroup? = null
+    /** Dernier relevé de lecture de catalogue par source, affiché dans Réglages → Diagnostic. */
+    val collectLog = java.util.concurrent.ConcurrentHashMap<String, String>()
 }
 
 /** Flux vidéo vu passer dans le trafic de la page. */
@@ -197,8 +199,13 @@ class HiddenBrowser(ctx: Context) {
         var lastCount = -1
         var idle = 0
         var waited = 0L
+        var steps = 0
+        var clicks = 0
+        val t0 = System.currentTimeMillis()
+        val ready = evalBool(source.readyScript)
         while (waited < maxMs && !dead) {
-            eval(source.loadAllScript)
+            steps++
+            if (eval(source.loadAllScript) == "1") clicks++
             eval("window.scrollBy(0, Math.max(300, window.innerHeight * 0.7))")
             delay(350)
             waited += 350
@@ -210,6 +217,9 @@ class HiddenBrowser(ctx: Context) {
             lastCount = found.size
             if (idle >= source.idleLimit) break
         }
+        val h = eval("document.documentElement.scrollHeight + 'x' + window.innerHeight")
+        BrowserHost.collectLog[source.key] = "${Json.cards(last).size} cartes · prête=$ready · $steps défilements · bouton « tout » cliqué $clicks fois · page $h · " +
+            "${(System.currentTimeMillis() - t0) / 1000} s" + if (dead) " · moteur web tué" else ""
         return last
     }
 
