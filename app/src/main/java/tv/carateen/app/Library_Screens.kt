@@ -48,7 +48,7 @@ fun MyListScreen(vm: AppViewModel) {
         }
         if (resume.isNotEmpty()) {
             item { SectionTitle("Reprendre", Modifier.padding(horizontal = 16.dp)) }
-            items(resume, key = { "h" + it.key }) { h ->
+            items(resume.distinctBy { it.key }, key = { "h" + it.key }) { h ->
                 val e = SavedEntry(h.key, h.title, h.show, h.showHref, h.poster, true)
                 EntryRow(e, vm) {
                     if (h.dur > 0) Text("${(h.pos / h.dur * 100).toInt().coerceIn(0, 100)} %", color = t.accentC, fontSize = 12.sp)
@@ -65,15 +65,15 @@ fun MyListScreen(vm: AppViewModel) {
                     Text("Supprimer", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, modifier = Modifier.clickable { Library.deleteList(l.id) }.padding(8.dp))
                 }
             }
-            items(l.items, key = { "li" + l.id + it.key }) { e -> EntryRow(e, vm) { Text("✕", color = Color.White.copy(alpha = 0.6f), modifier = Modifier.clickable { Library.remove(e.key, l.id) }.padding(10.dp)) } }
+            items(l.items.distinctBy { it.key }, key = { "li" + l.id + it.key }) { e -> EntryRow(e, vm) { Text("✕", color = Color.White.copy(alpha = 0.6f), modifier = Modifier.clickable { Library.remove(e.key, l.id) }.padding(10.dp)) } }
         }
         if (Library.later.isNotEmpty()) {
             item { SectionTitle("Plus tard", Modifier.padding(horizontal = 16.dp)) }
-            items(Library.later, key = { "lt" + it.key }) { e -> EntryRow(e, vm) }
+            items(Library.later.distinctBy { it.key }, key = { "lt" + it.key }) { e -> EntryRow(e, vm) }
         }
         if (Library.liked.isNotEmpty()) {
             item { SectionTitle("J'aime", Modifier.padding(horizontal = 16.dp)) }
-            items(Library.liked, key = { "lk" + it.key }) { e -> EntryRow(e, vm) }
+            items(Library.liked.distinctBy { it.key }, key = { "lk" + it.key }) { e -> EntryRow(e, vm) }
         }
     }
 }

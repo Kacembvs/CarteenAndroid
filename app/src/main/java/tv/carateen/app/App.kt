@@ -6,6 +6,7 @@ class CarateenApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Prefs.init(this)
+        CrashLog.install()
         Themes.current = AppTheme.of(Prefs.str("theme", "netflix"))
         Library.load()
         GenreStore.load()

@@ -146,7 +146,8 @@ fun HomeScreen(vm: AppViewModel) {
     if (sheet) FilterSheet(vm) { sheet = false }
 }
 
-private fun LazyGridScope.catalogItems(list: List<Card>, vm: AppViewModel) {
+private fun LazyGridScope.catalogItems(list0: List<Card>, vm: AppViewModel) {
+    val list = list0.distinctBy { it.href }
     if (T.layout == HomeLayout.LIST) {
         items(list, key = { it.href }, span = { GridItemSpan(maxLineSpan) }) { c -> ListRow(c, vm) }
     } else {

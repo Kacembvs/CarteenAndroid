@@ -100,7 +100,7 @@ fun CardRow(title: String, cards: List<Card>, vm: AppViewModel, width: Dp = 112.
     Column(Modifier.fillMaxWidth()) {
         SectionTitle(title, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(cards, key = { it.href }) { PosterCard(it, vm, Modifier.width(width)) }
+            items(cards.distinctBy { it.href }, key = { it.href }) { PosterCard(it, vm, Modifier.width(width)) }
         }
     }
 }

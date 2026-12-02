@@ -102,7 +102,7 @@ class HiddenBrowser(ctx: Context) {
         val d = CompletableDeferred<Unit>()
         loaded = d
         currentPage = url
-        withContext(Dispatchers.Main) { web.loadUrl(url) }
+        withContext(Dispatchers.Main) { try { web.loadUrl(url) } catch (e: Exception) {} }
         withTimeoutOrNull(timeoutMs) { d.await() }
     }
 
@@ -112,7 +112,9 @@ class HiddenBrowser(ctx: Context) {
     }
 
     suspend fun eval(script: String): String? = withContext(Dispatchers.Main) {
-        suspendCancellableCoroutine<String?> { c -> web.evaluateJavascript(script) { c.resume(it) } }
+        suspendCancellableCoroutine<String?> { c ->
+            try { web.evaluateJavascript(script) { if (c.isActive) c.resume(it) } } catch (e: Exception) { if (c.isActive) c.resume(null) }
+        }
     }
 
     /** Le résultat d'evaluateJavascript est du JSON : une chaîne JS arrive entre guillemets et échappée. */

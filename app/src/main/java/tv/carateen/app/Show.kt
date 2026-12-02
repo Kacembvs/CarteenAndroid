@@ -35,7 +35,7 @@ fun ShowScreen(vm: AppViewModel, card: Card) {
     var season by remember(card.href, seasons) { mutableStateOf(seasons.firstOrNull()?.first) }
     val shown = remember(eps, season, newestFirst) {
         val l = if (seasons.size > 1) eps.filter { it.season?.first == season } else eps
-        if (newestFirst) l.reversed() else l
+        (if (newestFirst) l.reversed() else l).distinctBy { it.href }
     }
 
     val last = Library.history.firstOrNull { it.showHref == card.href }

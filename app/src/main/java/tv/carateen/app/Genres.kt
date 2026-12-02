@@ -21,7 +21,7 @@ object GenreStore {
         "Sports" to "Sport", "Supernatural" to "Surnaturel", "Thriller" to "Thriller",
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashLog.handler)
     private val file get() = File(Prefs.app.filesDir, "genres.json")
     private val map = mutableMapOf<String, List<String>>()
     private var running = false

@@ -67,7 +67,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(CrashLog.handler) {
             val m = withContext(Dispatchers.IO) { Source.values().associateWith { Cache.cards(it) } }
             raw = m
             rebuild()
@@ -84,7 +84,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun rebuild() {
         val snapshot = raw
         rebuildJob?.cancel()
-        rebuildJob = viewModelScope.launch(Dispatchers.Default) {
+        rebuildJob = viewModelScope.launch(Dispatchers.Default + CrashLog.handler) {
             val all = Source.values().flatMap { s -> AnisamaPosters.visible(snapshot[s] ?: emptyList()) }
             val u = all.uniqued()
             withContext(Dispatchers.Main) { catalog = u }
@@ -151,11 +151,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cachedCount(s: Source) = raw[s]?.size ?: 0
 
-    fun syncAll() { viewModelScope.launch { syncList(Source.values().toList()) } }
-    fun reload(s: Source) { viewModelScope.launch { sync(s) } }
+    fun syncAll() { viewModelScope.launch(CrashLog.handler) { syncList(Source.values().toList()) } }
+    fun reload(s: Source) { viewModelScope.launch(CrashLog.handler) { sync(s) } }
 
     fun clearCaches() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + CrashLog.handler) {
             java.io.File(Prefs.app.filesDir, "Episodes2").deleteRecursively()
         }
     }
@@ -173,7 +173,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val age = Cache.episodesAge(card.href)
         if (!force && cached.isNotEmpty() && age != null && age < 6) { showState = Loading.Idle; return }
         showState = Loading.Busy(if (cached.isEmpty()) "Chargement des épisodes…" else "Mise à jour…")
-        job = viewModelScope.launch {
+        job = viewModelScope.launch(CrashLog.handler) {
             Work.eps.begin("Lecture des épisodes", 1)
             Work.eps.sub(0.1f, "Ouverture de la page ${card.source.label}…")
             val list = try { Scraper.episodes(ctx, card) } catch (e: Exception) { emptyList() } finally { Work.eps.end() }
@@ -201,7 +201,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stream = null
         playState = Loading.Busy("Recherche du flux vidéo…")
         job?.cancel()
-        job = viewModelScope.launch {
+        job = viewModelScope.launch(CrashLog.handler) {
             val s = try { Scraper.stream(ctx, episode.href) } catch (e: Exception) { null }
             if (s != null) { stream = s; playState = Loading.Idle }
             else playState = Loading.Failed("Aucun flux vidéo trouvé pour cet épisode.")

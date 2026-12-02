@@ -238,8 +238,8 @@ object Anisama {
 
 /** Affiches et langues (VF / VOSTFR) de Anisama, lues sur chaque fiche en tâche de fond. */
 object AnisamaPosters {
-    private val posters = mutableMapOf<String, String>()
-    private val langs = mutableMapOf<String, String>()
+    private val posters = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val langs = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val inFlight = mutableSetOf<String>()
     private val gate = Semaphore(4)
     private val file get() = File(Prefs.app.filesDir, "anisama.posters.json")
