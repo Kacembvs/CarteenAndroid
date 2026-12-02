@@ -179,7 +179,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val cached = Cache.episodes(card.href)
         episodes = cached
         val age = Cache.episodesAge(card.href)
-        if (!force && cached.isNotEmpty() && age != null && age < 6) { showState = Loading.Idle; return }
+        // Série regroupée (saisons) mais liste enregistrée d'avant le regroupement : on la relit
+        val staleParts = PartGroups.parts[card.href]?.let { p -> cached.mapNotNull { it.part }.toSet().size < p.size } ?: false
+        if (!force && !staleParts && cached.isNotEmpty() && age != null && age < 6) { showState = Loading.Idle; return }
         showState = Loading.Busy(if (cached.isEmpty()) "Chargement des épisodes…" else "Mise à jour…")
         job = viewModelScope.launch(CrashLog.handler) {
             Work.eps.begin("Lecture des épisodes", 1)

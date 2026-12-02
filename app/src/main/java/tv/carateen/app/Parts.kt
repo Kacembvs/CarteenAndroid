@@ -42,6 +42,25 @@ object PartGroups {
         return if (base.isEmpty()) null else base to num
     }
 
+    /** Noms des saisons ; deux fiches avec le même numéro sont distinguées par le reste de leur titre (ex. « مدبلج »), sinon par une lettre. */
+    fun labels(list: List<Pair<Card, Int>>, base: String): List<Part> {
+        val counts = list.groupingBy { it.second }.eachCount()
+        val seen = mutableMapOf<Int, Int>()
+        val used = mutableSetOf<String>()
+        return list.map { (card, number) ->
+            val label = "Saison $number"
+            if ((counts[number] ?: 0) <= 1) { used += label; return@map Part(label, card.href) }
+            val k = (seen[number] ?: 0) + 1
+            seen[number] = k
+            val rest = normalize(card.title.replace(base, "")).replace(rx, "").trim(' ', '-', '–', '—', ':', '|', '•', '(', ')')
+            val letter = ('A' + (k - 1).coerceAtMost(25)).toString()
+            var l = if (rest.isEmpty()) "$label $letter" else "$label · $rest"
+            if (l in used) l += " $letter"
+            used += l
+            Part(l, card.href)
+        }
+    }
+
     private data class Member(val card: Card, val number: Int, val marked: Boolean)
 
     /** Une fiche par série ; les autres parties sont retrouvées par `parts`. */
@@ -72,15 +91,10 @@ object PartGroups {
             }
             val head = list[0].card.let { it.copy(title = split(it.title)?.first ?: it.title) }
             out[pos] = mutableListOf(head)
-            val used = mutableMapOf<String, Int>()
-            newParts[head.href] = list.map { m ->
-                val base = "Saison ${m.number}"
-                val n = (used[base] ?: 0) + 1
-                used[base] = n
-                Part(if (n == 1) base else "$base ($n)", m.card.href)
-            }
+            newParts[head.href] = labels(list.map { it.card to it.number }, head.title)
         }
-        parts = newParts
+        // Fusion : un appel sur une partie du catalogue ne doit pas effacer les autres séries
+        parts = parts + newParts
         memoKey = key
         memo = out.flatten()
         return memo
